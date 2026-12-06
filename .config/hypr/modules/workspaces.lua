@@ -3,6 +3,7 @@
 
 local per = WS_PER_MONITOR or 5
 local adopt_tries = 0
+local adopt_timer = nil
 
 local function live_monitors()
     local ok, mons = pcall(hl.get_monitors)
@@ -182,7 +183,7 @@ local function adopt_monitors(focus_first, force_default)
 end
 
 local function schedule_adopt(focus_first, force_default)
-    hl.timer(function()
+    adopt_timer = hl.timer(function()
         adopt_tries = adopt_tries + 1
         local mons = sorted_monitors()
         local ready = #mons > 0 or adopt_tries >= 20
@@ -195,6 +196,15 @@ local function schedule_adopt(focus_first, force_default)
         adopt_monitors(focus_first, force_default)
     end, { timeout = 50, type = "oneshot" })
 end
+
+-- Cancel any in-flight adopt retries when the config is torn down (0.57+)
+-- so a stale timer can't fire into the next config generation.
+hl.on("config.unload", function()
+    if adopt_timer then
+        adopt_timer:set_enabled(false)
+        adopt_timer = nil
+    end
+end)
 
 hl.on("hyprland.start", function()
     setup_dynamic_workspaces()

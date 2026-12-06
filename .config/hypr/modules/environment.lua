@@ -25,13 +25,9 @@ end
 local gpu_layout = get_gpu_layout()
 
 if gpu_layout == "nvidia_dedicated" then
-    hl.config({
-        env = {
-            hl.env("LIBVA_DRIVER_NAME", "nvidia"),
-            hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia"),
-            hl.env("GBM_BACKEND", "nvidia-drm"),
-        }
-    })
+    hl.env("LIBVA_DRIVER_NAME", "nvidia")
+    hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+    hl.env("GBM_BACKEND", "nvidia-drm")
     print("-> Dedicated NVIDIA GPU layout detected. Environment variables injected.")
 else
     print("-> Hybrid or non-NVIDIA layout detected (" .. gpu_layout .. "). Skipping proprietary Wayland variables.")

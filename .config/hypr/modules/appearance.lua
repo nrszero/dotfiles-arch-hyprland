@@ -63,7 +63,6 @@ hl.config({
             brightness = 0.7,
             popups = true,
             popups_ignorealpha = 0.1,
-            new_optimizations = true,
         },
     },
 })
