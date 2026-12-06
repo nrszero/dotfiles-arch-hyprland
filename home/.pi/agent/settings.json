@@ -8,9 +8,13 @@
     "npm:@juicesharp/rpiv-ask-user-question",
     "./packages/llama-infra"
   ],
-  "lastChangelogVersion": "1.3.0",
+  "lastChangelogVersion": "1.6.0",
   "hideThinkingBlock": false,
   "compaction": {
     "reserveTokens": 40960
+  },
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
+    "{\"source\":\"./packages/llama-infra\",\"scope\":\"user\"}": "1.8.1"
   }
 }
