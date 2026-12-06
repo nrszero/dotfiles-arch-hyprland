@@ -1,6 +1,5 @@
 {
-  "defaultProvider": "llama",
-  "defaultModel": "qwen3.8-27b",
+  "defaultProvider": "llama-infra",
   "defaultThinkingLevel": "medium",
   "thinkingBudgets": {
     "minimal": 1024,

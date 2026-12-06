@@ -12,9 +12,5 @@
     "prefixModelIds": false,
     "maxOutputTokens": 16384
   },
-  "modelOptions": {
-    "qwen3.8-27b-q8": { "maxTokens": 16384 },
-    "qwen3.8-27b-q6": { "maxTokens": 16384 },
-    "qwen3.8-27b-fp8": { "maxTokens": 16384 }
-  }
+  "modelOptions": {}
 }
