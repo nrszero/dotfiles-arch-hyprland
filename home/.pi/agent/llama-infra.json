@@ -10,7 +10,6 @@
   ],
   "settings": {
     "prefixModelIds": false,
-    "maxOutputTokens": 16384
-  },
-  "modelOptions": {}
+    "maxOutputTokens": 32768
+  }
 }

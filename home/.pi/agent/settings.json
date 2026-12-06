@@ -1,19 +1,16 @@
 {
   "defaultProvider": "llama-infra",
-  "defaultThinkingLevel": "medium",
-  "thinkingBudgets": {
-    "minimal": 1024,
-    "low": 2048,
-    "medium": 4096,
-    "high": 8192
-  },
+  "defaultThinkingLevel": "xhigh",
   "packages": [
     "npm:pi-web-access",
     "npm:pi-markdown-preview",
     "npm:pi-diff-review",
-    "npm:pi-llama-infra",
-    "npm:@juicesharp/rpiv-ask-user-question"
+    "npm:@juicesharp/rpiv-ask-user-question",
+    "./packages/llama-infra"
   ],
   "lastChangelogVersion": "1.3.0",
-  "hideThinkingBlock": true
+  "hideThinkingBlock": false,
+  "compaction": {
+    "reserveTokens": 40960
+  }
 }
