@@ -210,11 +210,6 @@ install_packages() {
 }
 
 config_system() {
-    if ! command -v lspci >/dev/null 2>&1; then
-        warn "lspci is unavailable; install pciutils before configuring GPU drivers."
-        return 1
-    fi
-
     local -a gpu_vendors=()
     local -a gpu_pkgs=()
     local -a nvidia_device_ids=()
@@ -222,14 +217,25 @@ config_system() {
     local nvidia_id_file="$DOTFILES/install/data/nvidia-open-gpu-ids.txt"
     local nvidia_detected=0
     local nvidia_manual=0
+    local gpu_scan=1
 
-    mapfile -t gpu_vendors < <(
-        LC_ALL=C lspci -Dn |
-            awk '$2 ~ /^03/ { split($3, id, ":"); print tolower(id[1]) }' |
-            LC_ALL=C sort -u
-    )
+    # Never abort the installer from here: without lspci we skip GPU
+    # detection, and an unsupported NVIDIA GPU only skips the NVIDIA-specific
+    # steps below. Other vendors and the service enabling always run.
+    if ! command -v lspci >/dev/null 2>&1; then
+        warn "lspci is unavailable; install pciutils before configuring GPU drivers."
+        gpu_scan=0
+    fi
 
-    if (( ${#gpu_vendors[@]} == 0 )); then
+    if (( gpu_scan )); then
+        mapfile -t gpu_vendors < <(
+            LC_ALL=C lspci -Dn |
+                awk '$2 ~ /^03/ { split($3, id, ":"); print tolower(id[1]) }' |
+                LC_ALL=C sort -u
+        )
+    fi
+
+    if (( gpu_scan )) && (( ${#gpu_vendors[@]} == 0 )); then
         warn "No PCI display controller was detected; skipping GPU-specific Vulkan drivers."
     fi
 
@@ -272,7 +278,6 @@ config_system() {
         if (( nvidia_manual )); then
             warn "Automatic NVIDIA setup stopped; no NVIDIA packages, services, or boot settings were changed."
             warn "Select the appropriate proprietary or legacy driver manually for the reported PCI ID."
-            return 1
         fi
     fi
 
@@ -287,6 +292,10 @@ config_system() {
                 package_section="amd"
                 ;;
             10de)
+                if (( nvidia_manual )); then
+                    sub_log "Skipping NVIDIA driver packages; manual driver selection required."
+                    continue
+                fi
                 vendor_name="NVIDIA"
                 package_section="nvidia-open"
                 ;;
@@ -301,12 +310,13 @@ config_system() {
         "$INSTALLER" -S --needed --noconfirm "${gpu_pkgs[@]}"
     done
 
-    if (( nvidia_detected )); then
-
+    if (( nvidia_detected )) && (( ! nvidia_manual )); then
         sub_log "Enabling Wayland sleep services..."
         sudo systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service
 
         configure_nvidia_kernel_params
+    elif (( nvidia_manual )); then
+        sub_log "Skipping NVIDIA sleep hooks (manual driver selection required)."
     else
         sub_log "No NVIDIA GPU detected. Skipping NVIDIA sleep hooks."
     fi
