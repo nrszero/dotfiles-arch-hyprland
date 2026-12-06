@@ -1,0 +1,291 @@
+// Standalone behavior test for the client-side speed tracker (src/speed.ts).
+// Run: node --experimental-strip-types test/speed.test.ts
+
+import { composeOnPayload, withTimingsPerToken, withVllmContinuousUsage } from "../src/runtime.ts";
+import { applyTimingsUsage, tokensFromDelta, type TokenCountState } from "../src/speed-count.ts";
+import { createSpeedTracker } from "../src/speed.ts";
+import type { AssistantMessageEvent, ServerMetricsState } from "../src/types.ts";
+
+let failures = 0;
+
+function check(label: string, cond: boolean, detail?: string): void {
+	if (cond) {
+		console.log(`  ✓ ${label}`);
+	} else {
+		failures++;
+		console.error(`  ✗ ${label}${detail ? ` — ${detail}` : ""}`);
+	}
+}
+
+function makeCtx(ours: boolean) {
+	const lines: string[] = [];
+	const ctx: any = {
+		model: {
+			provider: ours ? "llama-infra" : "anthropic",
+			id: "m1",
+			baseUrl: "http://127.0.0.1:8080/v1",
+		},
+		ui: {
+			setStatus: (_key: string, text: string | undefined) => {
+				lines.length = 0;
+				if (text !== undefined) lines.push(text);
+			},
+			theme: { fg: (_c: string, t: string) => t },
+		},
+	};
+	return { ctx, lines };
+}
+
+const delta = (n: number): AssistantMessageEvent =>
+	({ type: "text_delta", contentIndex: 0, delta: "x", partial: {} } as AssistantMessageEvent);
+
+console.log("speed tracker: basic turn lifecycle");
+{
+	const { ctx, lines } = makeCtx(true);
+	const tracker = createSpeedTracker({
+		isActive: () => true,
+		hasUI: (c) => !!c?.ui,
+		isOurs: (c) => c?.model?.provider === "llama-infra",
+		enabled: () => true,
+	});
+
+	tracker.onRequest(ctx, 0);
+	check("prefill line shows placeholders before first token", lines.join() === "⚡… 🔥…", lines.join());
+
+	// First token at t=2000 → streaming. No rate yet (window span < 300 ms).
+	tracker.onToken(ctx, delta(1), 2000);
+	check("streaming line shows pending rate", lines.join() === "🔥…", lines.join());
+
+	// 29 more tokens at 40 ms intervals (25 t/s steady).
+	for (let i = 2; i <= 30; i++) tracker.onToken(ctx, delta(i), 2000 + (i - 1) * 40);
+	const line = lines.join();
+	const m = line.match(/🔥 ([\d.]+) t\/s/);
+	const rate = m ? parseFloat(m[1]) : NaN;
+	check("gen rate ≈ 25 t/s (moving window)", Math.abs(rate - 25) <= 2, line);
+
+	// Message ends: usage.input gives 3000 prompt tokens, prefill span 2.0 s → 1500 t/s.
+	tracker.onMessageEnd(ctx, { role: "assistant", usage: { input: 3000, output: 30 } }, 3200);
+	const done = lines.join();
+	check("done line keeps gen + prefill rates", /🔥 .*t\/s/.test(done) && /⚡ 1500 t\/s/.test(done), done);
+
+	tracker.onTurnEnd(ctx);
+	// Rates persist across turns so the footer does not flicker back to idle.
+	check(
+		"idle line keeps measured rates after turn end",
+		/🔥 [\d.]+ t\/s/.test(lines.join()) && /⚡ 1500 t\/s/.test(lines.join()),
+		lines.join(),
+	);
+
+	// Server supplement while idle: other clients busy (appended to the rates).
+	tracker.onServerState(ctx, { processing: 2, promptTps: 150, genTps: 18 } satisfies ServerMetricsState);
+	const sup = lines.join();
+	check("server supplement shown while idle", /▶2/.test(sup) && /⚡ 150 t\/s/.test(sup) && /🔥 18\.0 t\/s/.test(sup), sup);
+
+	tracker.onServerState(ctx, null);
+	check("idle without server keeps rates", /🔥 [\d.]+ t\/s/.test(lines.join()) && !/⏸/.test(lines.join()), lines.join());
+}
+
+console.log("speed tracker: foreign model");
+{
+	const { ctx, lines } = makeCtx(false);
+	const tracker = createSpeedTracker({
+		isActive: () => true,
+		hasUI: (c) => !!c?.ui,
+		isOurs: (c) => c?.model?.provider === "llama-infra",
+		enabled: () => true,
+	});
+	tracker.start(ctx);
+	check("no widget for foreign model", lines.length === 0);
+	tracker.onRequest(ctx, 0);
+	check("no widget on foreign request", lines.length === 0);
+}
+
+console.log("speed tracker: disabled widget");
+{
+	const { ctx, lines } = makeCtx(true);
+	const tracker = createSpeedTracker({
+		isActive: () => true,
+		hasUI: (c) => !!c?.ui,
+		isOurs: (c) => c?.model?.provider === "llama-infra",
+		enabled: () => false,
+	});
+	tracker.start(ctx);
+	check("no widget when disabled", lines.length === 0);
+	tracker.onRequest(ctx, 0);
+	check("no widget on request when disabled", lines.length === 0);
+}
+
+console.log("speed tracker: render throttle (no spam)");
+{
+	const { ctx, lines } = makeCtx(true);
+	let renders = 0;
+	const ctxCount: any = {
+		...ctx,
+		ui: {
+			...ctx.ui,
+			setStatus: (_key: string, text: string | undefined) => {
+				renders++;
+				lines.length = 0;
+				if (text !== undefined) lines.push(text);
+			},
+		},
+	};
+	const tracker = createSpeedTracker({
+		isActive: () => true,
+		hasUI: (c) => !!c?.ui,
+		isOurs: (c) => c?.model?.provider === "llama-infra",
+		enabled: () => true,
+	});
+	tracker.onRequest(ctxCount, 0);
+	for (let i = 1; i <= 50; i++) tracker.onToken(ctxCount, delta(i), i * 20); // 50 t/s over 1 s
+	// 1 s of 20 ms tokens → renders at most ~11 (100 ms throttle).
+	check("throttled renders (≤ 12)", renders <= 12, `renders=${renders}`);
+	const m = lines.join().match(/🔥 ([\d.]+) t\/s/);
+	const rate = m ? parseFloat(m[1]) : NaN;
+	check("gen rate ≈ 50 t/s", Math.abs(rate - 50) <= 6, lines.join());
+}
+
+console.log("speed tracker: dedup (no redundant status updates)");
+{
+	const { ctx } = makeCtx(true);
+	let updates = 0;
+	const ctxDup: any = {
+		...ctx,
+		ui: {
+			...ctx.ui,
+			setStatus: (_key: string, _text: string | undefined) => {
+				updates++;
+			},
+		},
+	};
+	const tracker = createSpeedTracker({
+		isActive: () => true,
+		hasUI: (c) => !!c?.ui,
+		isOurs: (c) => c?.model?.provider === "llama-infra",
+		enabled: () => true,
+	});
+	tracker.onRequest(ctxDup, 0); // "⚡… 🔥…" → 1 update
+	tracker.onRequest(ctxDup, 1000); // identical text, forced render → dedup skips
+	check("identical prefill text sent once", updates === 1, `updates=${updates}`);
+	tracker.onToken(ctxDup, delta(1), 1500); // streaming → different text
+	tracker.onTurnEnd(ctxDup); // "⏸"
+	tracker.onServerState(ctxDup, { processing: 2, promptTps: 150, genTps: 18 });
+	const after = updates;
+	tracker.onServerState(ctxDup, { processing: 2, promptTps: 150, genTps: 18 }); // same snapshot → dedup skips
+	check("identical server snapshot sent once", updates === after, `updates=${after}→${updates}`);
+	tracker.onServerState(ctxDup, null); // idle again → text changes
+	check("state changes still update", updates === after + 1, `updates=${updates}`);
+}
+
+function counted(events: AssistantMessageEvent[]): number {
+	const state: TokenCountState = { lastOutput: 0 };
+	return events.reduce((sum, ev) => sum + tokensFromDelta(ev, state), 0);
+}
+
+const usageDelta = (type: string, output: number): AssistantMessageEvent =>
+	({ type, contentIndex: 0, delta: "x", partial: { usage: { output } } } as AssistantMessageEvent);
+
+console.log("speed tracker: vLLM completion tokens vs llama.cpp chunks");
+{
+	check(
+		"vLLM usage deltas 3, 5, 8 count as 8 tokens",
+		counted([usageDelta("text_delta", 3), usageDelta("text_delta", 5), usageDelta("text_delta", 8)]) === 8,
+	);
+	check(
+		"thinking and text that share one output count once",
+		counted([usageDelta("thinking_delta", 4), usageDelta("text_delta", 4)]) === 4,
+	);
+	check("three events with no usage count as 3", counted([delta(1), delta(2), delta(3)]) === 3);
+}
+
+console.log("request body: vLLM continuous usage");
+{
+	const llama = withVllmContinuousUsage(
+		{ stream_options: { include_usage: true }, max_tokens: 8 },
+		{ endpoint: { kind: "llamacpp" } },
+	) as { stream_options: Record<string, unknown> };
+	check("llama.cpp request is left alone", llama.stream_options.continuous_usage_stats === undefined);
+	const vllm = withVllmContinuousUsage(
+		{ stream_options: { include_usage: true }, max_tokens: 8 },
+		{ endpoint: { kind: "vllm" } },
+	) as { stream_options: Record<string, unknown> };
+	check(
+		"vLLM request keeps include_usage and asks for continuous stats",
+		vllm.stream_options.include_usage === true && vllm.stream_options.continuous_usage_stats === true,
+	);
+}
+
+console.log("request body: per-chunk timings");
+{
+	const plain = withTimingsPerToken({ stream_options: { include_usage: true }, max_tokens: 8 }) as {
+		timings_per_token?: boolean;
+		max_tokens: number;
+		stream_options: { include_usage: boolean };
+	};
+	check("timings_per_token is set", plain.timings_per_token === true);
+	check("timings request keeps the other fields", plain.max_tokens === 8 && plain.stream_options.include_usage === true);
+	const again = withTimingsPerToken(plain) as { timings_per_token?: boolean };
+	check("timings flag is not wrapped twice", again === plain);
+}
+
+console.log("speed counter: radiance predicted_n");
+{
+	const chunk = { timings: { predicted_n: 8 } } as { timings: { predicted_n: number }; usage?: { completion_tokens: number } };
+	applyTimingsUsage(chunk);
+	check("predicted_n becomes completion_tokens", chunk.usage?.completion_tokens === 8);
+	const kept = { usage: { completion_tokens: 3 }, timings: { predicted_n: 9 } };
+	applyTimingsUsage(kept);
+	check("a chunk that already has usage is unchanged", kept.usage.completion_tokens === 3);
+	const zero = { timings: { predicted_n: 0 } } as { timings: { predicted_n: number }; usage?: unknown };
+	applyTimingsUsage(zero);
+	check("a zero total adds no usage", zero.usage === undefined);
+
+	const state: TokenCountState = { lastOutput: 0 };
+	let n = 0;
+	for (const predicted of [1, 8]) {
+		const raw = { timings: { predicted_n: predicted } } as { timings: { predicted_n: number }; usage?: { completion_tokens: number } };
+		applyTimingsUsage(raw);
+		n += tokensFromDelta(
+			{ type: "text_delta", contentIndex: 0, delta: "x", partial: { usage: { output: raw.usage?.completion_tokens } } } as AssistantMessageEvent,
+			state,
+		);
+	}
+	check("predicted_n 1 then 8 counts as 8 tokens", n === 8);
+}
+
+function finish(failuresNow: number): void {
+	if (failuresNow > 0) {
+		console.error(`\n${failuresNow} check(s) FAILED`);
+		process.exit(1);
+	}
+	console.log("\nAll checks passed ✅");
+}
+
+const base = { stream_options: { include_usage: true }, max_tokens: 8 };
+composeOnPayload(undefined, undefined)(base, { endpoint: { kind: "llamacpp" } })
+	.then((body) => {
+		const llama = body as { timings_per_token?: boolean; stream_options: { continuous_usage_stats?: boolean } };
+		check("composed llama.cpp request asks for per-chunk timings", llama.timings_per_token === true);
+		check(
+			"composed llama.cpp request does not ask for vLLM continuous usage",
+			llama.stream_options.continuous_usage_stats === undefined,
+		);
+		return composeOnPayload(undefined, undefined)(base, { endpoint: { kind: "vllm" } });
+	})
+	.then((body) => {
+		const vllm = body as {
+			timings_per_token?: boolean;
+			stream_options: { include_usage?: boolean; continuous_usage_stats?: boolean };
+		};
+		check(
+			"composed vLLM request keeps continuous usage and asks for timings",
+			vllm.timings_per_token === true &&
+				vllm.stream_options.include_usage === true &&
+				vllm.stream_options.continuous_usage_stats === true,
+		);
+		finish(failures);
+	})
+	.catch((err: unknown) => {
+		console.error(err);
+		process.exit(1);
+	});

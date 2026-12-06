@@ -1,0 +1,47 @@
+{
+  "name": "pi-llama-infra",
+  "version": "1.8.1",
+  "description": "Discovery, metrics and control of llama.cpp-family servers and OpenAI-compatible servers for pi (llama.cpp, ZINC, DwarfStar/ds4, lucebox, LM Studio, vLLM, SGLang, TGI, halogen): scan machines (localhost, LAN, Tailscale), register models, read real context windows from /props or /health, live metrics, per-model thinking budgets, vision detection, native config UI.",
+  "keywords": [
+    "pi-package",
+    "llamacpp",
+    "llama.cpp",
+    "local-models",
+    "discovery",
+    "metrics",
+    "tailscale",
+    "vision",
+    "thinking",
+    "lm-studio",
+    "lmstudio",
+    "vllm",
+    "sglang",
+    "tgi",
+    "halogen",
+    "rocm"
+  ],
+  "author": "llama-infra contributors <https://github.com/noguerol>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noguerol/llama-infra"
+  },
+  "homepage": "https://github.com/noguerol/llama-infra",
+  "bugs": {
+    "url": "https://github.com/noguerol/llama-infra/issues"
+  },
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ],
+    "image": "https://raw.githubusercontent.com/noguerol/llama-infra/main/docs/preview.jpeg"
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

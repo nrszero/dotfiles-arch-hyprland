@@ -8,3 +8,5 @@ agent/llama-infra-models.json
 agent/warmup-llama-infra.json
 agent/npm/
 cache/
+# vendored local pi packages: dependency trees
+agent/packages/*/node_modules/
