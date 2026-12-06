@@ -411,7 +411,9 @@ stow_user() {
     fi
 
     log "Stowing user configs (.config/)..."
-    stow -v --target "$config_target" --restow .config
+    # --dir pins the stow directory to the repo, so the install works no
+    # matter which directory install.sh was started from.
+    stow -v --dir "$DOTFILES" --target "$config_target" --restow .config
    
     # Backup default .bashrc if it exists and isn't a symlink
     local bashrc_target="$HOME/.bashrc"
@@ -445,7 +447,7 @@ stow_user() {
     # Pre-create this dir so Stow links only yazi.desktop, not all of ~/.local.
     mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     if [[ "${INSTALL_MODE:-}" == "full" ]]; then
-        stow -v --target "$HOME" --restow home
+        stow -v --dir "$DOTFILES" --target "$HOME" --restow home
 
         # Reinstall pi npm packages declared in ~/.pi/agent/settings.json (agent/npm/ is not tracked)
         if command -v pi >/dev/null 2>&1; then
@@ -453,7 +455,7 @@ stow_user() {
             pi update --extensions || warn "pi package reconcile failed; run 'pi update --extensions' manually."
         fi
     else
-        stow -v --target "$HOME" --ignore='^\.pi$' --restow home
+        stow -v --dir "$DOTFILES" --target "$HOME" --ignore='^\.pi$' --restow home
     fi
 
     set_yazi_file_manager
@@ -478,8 +480,9 @@ stow_wallpapers() {
     log "Stowing wallpapers to /usr/share/wallpapers..."
     if [ -d "$DOTFILES/wallpapers" ]; then
         sudo mkdir -p /usr/share/wallpapers
-        sudo stow -D wallpapers 2>/dev/null || true
-        sudo stow -v --target /usr/share/wallpapers --restow wallpapers
+        # --restow unstows before re-stowing, so no separate -D pass is
+        # needed (the old one had no --target and defaulted to /usr/local).
+        sudo stow -v --dir "$DOTFILES" --target /usr/share/wallpapers --restow wallpapers
     fi
 }
 
