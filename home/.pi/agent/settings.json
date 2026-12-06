@@ -8,8 +8,8 @@
     "npm:@juicesharp/rpiv-ask-user-question",
     "./packages/llama-infra"
   ],
-  "lastChangelogVersion": "1.6.0",
-  "hideThinkingBlock": false,
+  "lastChangelogVersion": "1.8.0",
+  "hideThinkingBlock": true,
   "compaction": {
     "reserveTokens": 40960
   },
